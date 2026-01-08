@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QuantumLab | Interactive Circuit Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Fira+Code:wght@400;500&display=swap');
+
+        :root {
+            --bg-dark: #0f172a;
+            --card-bg: #1e293b;
+            --accent: #38bdf8;
+            --gate-h: #f43f5e;
+            --gate-x: #10b981;
+            --gate-cnot: #8b5cf6;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-dark);
+            color: #f1f5f9;
+            overflow-x: hidden;
+        }
+
+        .circuit-line {
+            stroke: #475569;
+            stroke-width: 2;
+        }
+
+        .gate {
+            cursor: pointer;
+            transition: transform 0.1s, filter 0.2s;
+            user-select: none;
+        }
+
+        .gate:hover {
+            filter: brightness(1.2);
+            transform: scale(1.05);
+        }
+
+        .bloch-container {
+            width: 100%;
+            height: 300px;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+
+        .math-font {
+            font-family: 'Fira Code', monospace;
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+
+    <!-- Header -->
+    <header class="p-6 border-b border-slate-800 flex justify-between items-center glass-panel sticky top-0 z-50">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 bg-sky-500 rounded-lg flex items-center justify-center font-bold text-xl shadow-lg shadow-sky-500/20">Ψ</div>
+            <h1 class="text-2xl font-bold tracking-tight">QuantumLab <span class="text-sky-400 font-light text-sm ml-2">v1.0</span></h1>
+        </div>
+        <div class="flex gap-4">
+            <button onclick="resetCircuit()" class="px-4 py-2 rounded-full border border-slate-700 hover:bg-slate-800 transition">Clear Circuit</button>
+            <button onclick="runSimulation()" class="px-6 py-2 rounded-full bg-sky-500 hover:bg-sky-400 font-semibold text-slate-900 transition shadow-lg shadow-sky-500/30">Run Simulation</button>
+        </div>
+    </header>
+
+    <main class="max-w-[1600px] mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Sidebar: Gates -->
+        <aside class="lg:col-span-2 space-y-6">
+            <div class="glass-panel p-4 rounded-2xl">
+                <h3 class="text-xs font-bold uppercase text-slate-500 mb-4 tracking-widest">Available Gates</h3>
+                <div class="grid grid-cols-2 gap-3" id="gate-palette">
+                    <div draggable="true" data-type="H" class="p-3 bg-rose-500 rounded-lg text-center font-bold cursor-move shadow-lg shadow-rose-500/20">H</div>
+                    <div draggable="true" data-type="X" class="p-3 bg-emerald-500 rounded-lg text-center font-bold cursor-move shadow-lg shadow-emerald-500/20">X</div>
+                    <div draggable="true" data-type="Y" class="p-3 bg-blue-500 rounded-lg text-center font-bold cursor-move">Y</div>
+                    <div draggable="true" data-type="Z" class="p-3 bg-amber-500 rounded-lg text-center font-bold cursor-move">Z</div>
+                    <div draggable="true" data-type="CNOT" class="p-3 bg-violet-500 rounded-lg text-center font-bold cursor-move col-span-2 shadow-lg shadow-violet-500/20">CNOT</div>
+                    <div draggable="true" data-type="S" class="p-3 bg-indigo-500 rounded-lg text-center font-bold cursor-move text-sm">Phase (S)</div>
+                    <div draggable="true" data-type="T" class="p-3 bg-cyan-500 rounded-lg text-center font-bold cursor-move text-sm">T Gate</div>
+                </div>
+                <p class="text-[10px] text-slate-500 mt-4 italic">Click to add to first qubit or drag (coming soon)</p>
+            </div>
+
+            <div class="glass-panel p-4 rounded-2xl">
+                <h3 class="text-xs font-bold uppercase text-slate-500 mb-4 tracking-widest">Qubit Count</h3>
+                <div class="flex items-center justify-between">
+                    <button onclick="changeQubits(-1)" class="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center">-</button>
+                    <span id="qubit-count-display" class="text-xl font-bold">2</span>
+                    <button onclick="changeQubits(1)" class="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center">+</button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Canvas: Circuit Builder -->
+        <section class="lg:col-span-7 space-y-6">
+            <div class="glass-panel p-8 rounded-3xl min-h-[500px] relative overflow-x-auto shadow-2xl">
+                <h2 class="text-lg font-semibold mb-6 flex items-center gap-2">
+                    <svg class="w-5 h-5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                    Circuit Editor
+                </h2>
+                
+                <div id="circuit-container" class="relative">
+                    <svg id="circuit-svg" width="1000" height="300">
+                        <!-- Qubit wires will be generated here -->
+                    </svg>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="glass-panel p-6 rounded-2xl">
+                    <h3 class="text-xs font-bold uppercase text-slate-500 mb-4 tracking-widest">Statevector</h3>
+                    <div id="state-vector-display" class="math-font space-y-2 text-sm text-sky-200">
+                        <!-- Computed states -->
+                    </div>
+                </div>
+                <div class="glass-panel p-6 rounded-2xl">
+                    <h3 class="text-xs font-bold uppercase text-slate-500 mb-4 tracking-widest">Probabilities</h3>
+                    <div id="probability-bars" class="space-y-3">
+                        <!-- Progress bars -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Sidebar: Visualization -->
+        <aside class="lg:col-span-3 space-y-6">
+            <div class="glass-panel p-4 rounded-2xl">
+                <h3 class="text-xs font-bold uppercase text-slate-500 mb-4 tracking-widest">Bloch Sphere (Qubit 0)</h3>
+                <div id="bloch-sphere" class="bloch-container"></div>
+                <p class="text-[10px] text-center text-slate-500 mt-2 italic">Drag to rotate view</p>
+            </div>
+
+            <div class="glass-panel p-4 rounded-2xl">
+                <h3 class="text-xs font-bold uppercase text-slate-500 mb-4 tracking-widest">Gate Info</h3>
+                <div id="gate-info" class="text-sm text-slate-400">
+                    Select a gate to see its unitary matrix and description.
+                </div>
+            </div>
+        </aside>
+
+    </main>
+
+    <!-- Notification system -->
+    <div id="toast" class="fixed bottom-10 right-10 p-4 bg-slate-800 border border-sky-500 rounded-xl hidden z-50 transition-all opacity-0">
+        <p id="toast-msg"></p>
+    </div>
+
+    <script>
+        /**
+         * COMPLEX NUMBER MATH ENGINE
+         */
+        class Complex {
+            constructor(re, im = 0) {
+                this.re = re;
+                this.im = im;
+            }
+            add(other) { return new Complex(this.re + other.re, this.im + other.im); }
+            sub(other) { return new Complex(this.re - other.re, this.im - other.im); }
+            mul(other) {
+                if (typeof other === 'number') return new Complex(this.re * other, this.im * other);
+                return new Complex(this.re * other.re - this.im * other.im, this.re * other.im + this.im * other.re);
+            }
+            conj() { return new Complex(this.re, -this.im); }
+            magSq() { return this.re * this.re + this.im * this.im; }
+            toString() {
+                if (Math.abs(this.im) < 1e-10) return this.re.toFixed(3);
+                if (Math.abs(this.re) < 1e-10) return `${this.im.toFixed(3)}i`;
+                return `${this.re.toFixed(3)} ${this.im < 0 ? '-' : '+'} ${Math.abs(this.im).toFixed(3)}i`;
+            }
+        }
+
+        /**
+         * QUANTUM GATES DEFINITIONS
+         */
+        const GATES = {
+            'H': [[new Complex(1/Math.sqrt(2)), new Complex(1/Math.sqrt(2))], [new Complex(1/Math.sqrt(2)), new Complex(-1/Math.sqrt(2))]],
+            'X': [[new Complex(0), new Complex(1)], [new Complex(1), new Complex(0)]],
+            'Y': [[new Complex(0), new Complex(0, -1)], [new Complex(0, 1), new Complex(0)]],
+            'Z': [[new Complex(1), new Complex(0)], [new Complex(0), new Complex(-1)]],
+            'S': [[new Complex(1), new Complex(0)], [new Complex(0), new Complex(0, 1)]],
+            'T': [[new Complex(1), new Complex(0)], [new Complex(0), new Complex(Math.cos(Math.PI/4), Math.sin(Math.PI/4))]],
+            'CNOT': [
+                [new Complex(1), new Complex(0), new Complex(0), new Complex(0)],
+                [new Complex(0), new Complex(1), new Complex(0), new Complex(0)],
+                [new Complex(0), new Complex(0), new Complex(0), new Complex(1)],
+                [new Complex(0), new Complex(0), new Complex(1), new Complex(0)]
+            ]
+        };
+
+        // App State
+        let numQubits = 2;
+        let circuit = []; // Array of { gate: 'H', qubit: 0, time: 0 }
+        let statevector = []; // Array of Complex
+        let timeSlots = 10;
+        const GATE_WIDTH = 50;
+        const SLOT_WIDTH = 70;
+        const WIRE_SPACING = 60;
+
+        /**
+         * UI INITIALIZATION
+         */
+        function init() {
+            renderWires();
+            setupPalette();
+            initBlochSphere();
+            runSimulation();
+        }
+
+        function renderWires() {
+            const svg = document.getElementById('circuit-svg');
+            svg.innerHTML = '';
+            svg.setAttribute('height', (numQubits * WIRE_SPACING) + 40);
+
+            for (let i = 0; i < numQubits; i++) {
+                const y = 40 + i * WIRE_SPACING;
+                
+                // Label
+                const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+                text.setAttribute('x', '10');
+                text.setAttribute('y', y + 5);
+                text.setAttribute('fill', '#94a3b8');
+                text.setAttribute('font-family', 'Fira Code');
+                text.textContent = `q[${i}]`;
+                svg.appendChild(text);
+
+                // Wire
+                const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+                line.setAttribute('x1', '60');
+                line.setAttribute('y1', y);
+                line.setAttribute('x2', '900');
+                line.setAttribute('y2', y);
+                line.setAttribute('class', 'circuit-line');
+                svg.appendChild(line);
+
+                // Interaction slots
+                for (let t = 0; t < timeSlots; t++) {
+                    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+                    rect.setAttribute('x', 70 + t * SLOT_WIDTH);
+                    rect.setAttribute('y', y - 20);
+                    rect.setAttribute('width', GATE_WIDTH);
+                    rect.setAttribute('height', 40);
+                    rect.setAttribute('fill', 'transparent');
+                    rect.setAttribute('class', 'slot');
+                    rect.onclick = () => handleSlotClick(i, t);
+                    svg.appendChild(rect);
+                }
+            }
+
+            // Render existing gates
+            circuit.forEach((g, idx) => {
+                const y = 40 + g.qubit * WIRE_SPACING;
+                const x = 70 + g.time * SLOT_WIDTH;
+
+                if (g.gate === 'CNOT') {
+                    renderCNOT(x, y, g.target, g.qubit, idx);
+                } else {
+                    renderSingleGate(x, y, g.gate, idx);
+                }
+            });
+        }
+
+        function renderSingleGate(x, y, type, idx) {
+            const svg = document.getElementById('circuit-svg');
+            const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+            g.setAttribute('class', 'gate');
+            g.onclick = (e) => { e.stopPropagation(); removeGate(idx); };
+
+            const colors = { 'H': '#f43f5e', 'X': '#10b981', 'Y': '#3b82f6', 'Z': '#f59e0b', 'S': '#6366f1', 'T': '#06b6d4' };
+            
+            const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+            rect.setAttribute('x', x);
+            rect.setAttribute('y', y - 20);
+            rect.setAttribute('width', GATE_WIDTH);
+            rect.setAttribute('height', 40);
+            rect.setAttribute('rx', '6');
+            rect.setAttribute('fill', colors[type] || '#475569');
+            
+            const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+            text.setAttribute('x', x + 25);
+            text.setAttribute('y', y + 5);
+            text.setAttribute('fill', 'white');
+            text.setAttribute('font-weight', 'bold');
+            text.setAttribute('text-anchor', 'middle');
+            text.textContent = type;
+
+            g.appendChild(rect);
+            g.appendChild(text);
+            svg.appendChild(g);
+        }
+
+        function renderCNOT(x, y, target, control, idx) {
+            const svg = document.getElementById('circuit-svg');
+            const ty = 40 + target * WIRE_SPACING;
+            
+            // Connection line
+            const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+            line.setAttribute('x1', x + 25);
+            line.setAttribute('y1', y);
+            line.setAttribute('x2', x + 25);
+            line.setAttribute('y2', ty);
+            line.setAttribute('stroke', '#8b5cf6');
+            line.setAttribute('stroke-width', '2');
+            svg.appendChild(line);
+
+            // Control dot
+            const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+            dot.setAttribute('cx', x + 25);
+            dot.setAttribute('cy', y);
+            dot.setAttribute('r', '6');
+            dot.setAttribute('fill', '#8b5cf6');
+            dot.onclick = () => removeGate(idx);
+            svg.appendChild(dot);
+
+            // Target circle
+            const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+            circle.setAttribute('cx', x + 25);
+            circle.setAttribute('cy', ty);
+            circle.setAttribute('r', '15');
+            circle.setAttribute('fill', 'none');
+            circle.setAttribute('stroke', '#8b5cf6');
+            circle.setAttribute('stroke-width', '2');
+            circle.onclick = () => removeGate(idx);
+            svg.appendChild(circle);
+
+            const plusH = document.createElementNS("http://www.w3.org/2000/svg", "line");
+            plusH.setAttribute('x1', x + 15); plusH.setAttribute('y1', ty); plusH.setAttribute('x2', x + 35); plusH.setAttribute('y2', ty);
+            plusH.setAttribute('stroke', '#8b5cf6'); plusH.setAttribute('stroke-width', '2');
+            svg.appendChild(plusH);
+
+            const plusV = document.createElementNS("http://www.w3.org/2000/svg", "line");
+            plusV.setAttribute('x1', x + 25); plusV.setAttribute('y1', ty - 10); plusV.setAttribute('x2', x + 25); plusV.setAttribute('y2', ty + 10);
+            plusV.setAttribute('stroke', '#8b5cf6'); plusV.setAttribute('stroke-width', '2');
+            svg.appendChild(plusV);
+        }
+
+        /**
+         * SIMULATION LOGIC
+         */
+        function kronecker(m1, m2) {
+            const r1 = m1.length, c1 = m1[0].length;
+            const r2 = m2.length, c2 = m2[0].length;
+            const result = Array.from({ length: r1 * r2 }, () => Array(c1 * c2).fill(new Complex(0)));
+
+            for (let i = 0; i < r1; i++) {
+                for (let j = 0; j < c1; j++) {
+                    for (let k = 0; k < r2; k++) {
+                        for (let l = 0; l < c2; l++) {
+                            result[i * r2 + k][j * c2 + l] = m1[i][j].mul(m2[k][l]);
+                        }
+                    }
+                }
+            }
+            return result;
+        }
+
+        function matMulVec(matrix, vec) {
+            const res = [];
+            for (let i = 0; i < matrix.length; i++) {
+                let sum = new Complex(0);
+                for (let j = 0; j < vec.length; j++) {
+                    sum = sum.add(matrix[i][j].mul(vec[j]));
+                }
+                res.push(sum);
+            }
+            return res;
+        }
+
+        function runSimulation() {
+            // Initial state |00...0>
+            statevector = Array(Math.pow(2, numQubits)).fill(new Complex(0));
+            statevector[0] = new Complex(1);
+
+            // Sort circuit by time slots
+            const sortedCircuit = [...circuit].sort((a, b) => a.time - b.time);
+
+            sortedCircuit.forEach(step => {
+                let stepMatrix;
+                
+                if (step.gate === 'CNOT') {
+                    // CNOT is tricky for non-adjacent qubits, we simplify to adjacent for this demo
+                    // or use a generic builder. Here's a basic 2-qubit CNOT implementation
+                    if (numQubits === 2) {
+                        stepMatrix = GATES['CNOT'];
+                    } else {
+                        // For > 2 qubits, identity expansion
+                        stepMatrix = buildOperator(step);
+                    }
+                } else {
+                    stepMatrix = buildOperator(step);
+                }
+
+                statevector = matMulVec(stepMatrix, statevector);
+            });
+
+            updateUI();
+        }
+
+        function buildOperator(step) {
+            const gateMatrix = GATES[step.gate];
+            let fullMatrix = [[new Complex(1)]];
+
+            for (let i = 0; i < numQubits; i++) {
+                const m = (i === step.qubit) ? gateMatrix : [[new Complex(1), new Complex(0)], [new Complex(0), new Complex(1)]];
+                fullMatrix = kronecker(fullMatrix, m);
+            }
+            return fullMatrix;
+        }
+
+        /**
+         * UI UPDATES
+         */
+        function updateUI() {
+            // Update Statevector display
+            const svDisplay = document.getElementById('state-vector-display');
+            svDisplay.innerHTML = '';
+            statevector.forEach((val, i) => {
+                const bin = i.toString(2).padStart(numQubits, '0');
+                const div = document.createElement('div');
+                div.innerHTML = `<span class="text-slate-500">|${bin}⟩:</span> <span class="text-sky-300 font-bold">${val.toString()}</span>`;
+                svDisplay.appendChild(div);
+            });
+
+            // Update Probabilities
+            const probDisplay = document.getElementById('probability-bars');
+            probDisplay.innerHTML = '';
+            statevector.forEach((val, i) => {
+                const prob = val.magSq() * 100;
+                const bin = i.toString(2).padStart(numQubits, '0');
+                
+                const container = document.createElement('div');
+                container.innerHTML = `
+                    <div class="flex justify-between text-[10px] mb-1">
+                        <span>|${bin}⟩</span>
+                        <span>${prob.toFixed(1)}%</span>
+                    </div>
+                    <div class="w-full bg-slate-800 rounded-full h-1.5">
+                        <div class="bg-sky-500 h-1.5 rounded-full transition-all duration-500" style="width: ${prob}%"></div>
+                    </div>
+                `;
+                probDisplay.appendChild(container);
+            });
+
+            updateBlochSphere();
+        }
+
+        /**
+         * BLOCH SPHERE (Three.js)
+         */
+        let scene, camera, renderer, arrow;
+        function initBlochSphere() {
+            const container = document.getElementById('bloch-sphere');
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(45, container.offsetWidth / container.offsetHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(container.offsetWidth, container.offsetHeight);
+            container.appendChild(renderer.domElement);
+
+            // Sphere
+            const geometry = new THREE.SphereGeometry(1, 32, 32);
+            const material = new THREE.MeshPhongMaterial({ 
+                color: 0x334155, 
+                transparent: true, 
+                opacity: 0.3,
+                wireframe: true 
+            });
+            const sphere = new THREE.Mesh(geometry, material);
+            scene.add(sphere);
+
+            // Axes
+            const axes = new THREE.AxesHelper(1.5);
+            scene.add(axes);
+
+            // State Arrow
+            const dir = new THREE.Vector3(0, 1, 0);
+            arrow = new THREE.ArrowHelper(dir, new THREE.Vector3(0,0,0), 1, 0x38bdf8, 0.2, 0.1);
+            scene.add(arrow);
+
+            // Lighting
+            const light = new THREE.PointLight(0xffffff, 1, 100);
+            light.position.set(5, 5, 5);
+            scene.add(light);
+            scene.add(new THREE.AmbientLight(0x404040));
+
+            camera.position.z = 3;
+            camera.position.y = 1;
+            camera.lookAt(0,0,0);
+
+            function animate() {
+                requestAnimationFrame(animate);
+                renderer.render(scene, camera);
+            }
+            animate();
+        }
+
+        function updateBlochSphere() {
+            if (!arrow) return;
+            // Calculate expectation values for Qubit 0
+            // ρ = |ψ⟩⟨ψ| 
+            // Simplified for single qubit or partial trace logic:
+            // For now, we visualize state if numQubits = 1 or just show first component
+            const a = statevector[0];
+            const b = statevector[1];
+            
+            // X = 2 * Re(a* b)
+            // Y = 2 * Im(a* b)
+            // Z = |a|^2 - |b|^2
+            const x = 2 * (a.re * b.re + a.im * b.im);
+            const y = 2 * (a.re * b.im - a.im * b.re);
+            const z = (a.re*a.re + a.im*a.im) - (b.re*b.re + b.im*b.im);
+
+            arrow.setDirection(new THREE.Vector3(x, z, -y).normalize());
+        }
+
+        /**
+         * APP ACTIONS
+         */
+        let selectedGateType = 'H';
+
+        function setupPalette() {
+            document.querySelectorAll('#gate-palette div').forEach(el => {
+                el.onclick = () => {
+                    selectedGateType = el.dataset.type;
+                    showToast(`Selected ${selectedGateType} gate. Click on a wire to place.`);
+                };
+            });
+        }
+
+        function handleSlotClick(qubit, time) {
+            // Check if slot occupied
+            const idx = circuit.findIndex(g => g.qubit === qubit && g.time === time);
+            if (idx !== -1) {
+                removeGate(idx);
+                return;
+            }
+
+            if (selectedGateType === 'CNOT') {
+                if (numQubits < 2) return;
+                const target = (qubit + 1) % numQubits;
+                circuit.push({ gate: 'CNOT', qubit: qubit, target: target, time: time });
+            } else {
+                circuit.push({ gate: selectedGateType, qubit: qubit, time: time });
+            }
+            
+            renderWires();
+            runSimulation();
+        }
+
+        function removeGate(idx) {
+            circuit.splice(idx, 1);
+            renderWires();
+            runSimulation();
+        }
+
+        function changeQubits(delta) {
+            const newVal = numQubits + delta;
+            if (newVal >= 1 && newVal <= 4) {
+                numQubits = newVal;
+                document.getElementById('qubit-count-display').textContent = numQubits;
+                resetCircuit();
+            }
+        }
+
+        function resetCircuit() {
+            circuit = [];
+            renderWires();
+            runSimulation();
+        }
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            const m = document.getElementById('toast-msg');
+            m.textContent = msg;
+            t.classList.remove('hidden');
+            setTimeout(() => { t.style.opacity = '1'; }, 10);
+            setTimeout(() => {
+                t.style.opacity = '0';
+                setTimeout(() => t.classList.add('hidden'), 300);
+            }, 3000);
+        }
+
+        window.onload = init;
+        window.onresize = () => {
+            const container = document.getElementById('bloch-sphere');
+            camera.aspect = container.offsetWidth / container.offsetHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.offsetWidth, container.offsetHeight);
+        };
+    </script>
+</body>
+</html>
